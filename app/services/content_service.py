@@ -354,8 +354,13 @@ class ContentService:
             job = await session.scalar(select(PublishJob).where(
                 PublishJob.schedule_id == schedule.id
             ))
-            if job is not None and job.status != PublishJobStatus.QUEUED.value:
-                raise ValueError("Only a queued publish job can be cancelled.")
+            allowed_job_status = (
+                PublishJobStatus.CANCELLED.value
+                if schedule.status == ScheduleStatus.PAUSED.value
+                else PublishJobStatus.QUEUED.value
+            )
+            if job is not None and job.status != allowed_job_status:
+                raise ValueError("This schedule no longer has a cancellable queued job.")
             schedule.status = ScheduleStatus.CANCELLED.value
             if job is not None:
                 job.status = PublishJobStatus.CANCELLED.value
