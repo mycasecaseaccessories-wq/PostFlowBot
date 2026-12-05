@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.config.settings import load_settings
-from app.database import Admin, Content, PublishAttempt, PublishJob, TargetChannel
+from app.database import Admin, Content, PublishAttempt, PublishJob, Schedule, ScheduleStatus, TargetChannel
 from app.database.automation_models import PublishDeliveryReceipt
 from app.database.automation_models import PublishJobStatus
 from app.database.database import Database
@@ -97,6 +97,48 @@ async def test_worker_persists_success_and_message_id(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_worker_marks_schedule_completed_after_success(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "worker-schedule-success.db"))
+    await database.initialize()
+    async with database.session() as session:
+        target = TargetChannel(
+            telegram_chat_id=-1001234500001,
+            title="Scheduled test target",
+            posting_permission_status="verified",
+        )
+        content = Content(title="Scheduled post", caption="Hello from the queue")
+        session.add_all([target, content])
+        await session.flush()
+        schedule = Schedule(
+            content_id=content.id,
+            target_channel_id=target.id,
+            status="scheduled",
+            scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+            timezone="UTC",
+        )
+        session.add(schedule)
+        await session.flush()
+        job = PublishJob(
+            schedule_id=schedule.id,
+            content_id=content.id,
+            target_channel_id=target.id,
+            idempotency_key="worker-schedule-success",
+            run_at=datetime.now(UTC) - timedelta(seconds=1),
+            max_attempts=3,
+        )
+        session.add(job)
+        schedule_id = schedule.id
+        await session.commit()
+
+    worker = PublishingWorker(database.session_factory, FakePublisher())
+    assert await worker.run_once() is True
+    async with database.session() as session:
+        schedule = await session.get(Schedule, schedule_id)
+        assert schedule.status == ScheduleStatus.COMPLETED.value
+    await database.close()
+
+
+@pytest.mark.asyncio
 async def test_worker_retries_only_confirmed_retryable_failure(tmp_path: Path):
     database = Database(make_settings(tmp_path / "worker-retry.db"))
     await database.initialize()
@@ -115,6 +157,35 @@ async def test_worker_retries_only_confirmed_retryable_failure(tmp_path: Path):
         assert job.status == PublishJobStatus.QUEUED.value
         assert job.run_at is not None
         assert attempt.outcome == "retryable_failure"
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_worker_honors_telegram_retry_after_beyond_backoff_cap(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "worker-floodwait.db"))
+    await database.initialize()
+    job_id = await create_due_job(database)
+    publisher = FakePublisher(
+        error=RetryablePublishError(
+            "Telegram rate limit", retry_after_seconds=1800
+        )
+    )
+    worker = PublishingWorker(
+        database.session_factory,
+        publisher,
+        retry_base_seconds=30,
+        retry_max_seconds=900,
+    )
+
+    before = datetime.now(UTC)
+    assert await worker.run_once() is True
+    async with database.session() as session:
+        job = await session.get(PublishJob, job_id)
+        assert job.status == PublishJobStatus.QUEUED.value
+        run_at = job.run_at
+        if run_at.tzinfo is None:
+            run_at = run_at.replace(tzinfo=UTC)
+        assert (run_at - before).total_seconds() >= 1790
     await database.close()
 
 

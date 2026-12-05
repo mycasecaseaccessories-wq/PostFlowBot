@@ -14,6 +14,8 @@ from app.database.automation_models import (
     PublishDeliveryReceipt,
     PublishJob,
     PublishJobStatus,
+    Schedule,
+    ScheduleStatus,
 )
 from app.database.models import Admin
 from app.services.publishing_worker import mark_stale_processing_job_uncertain
@@ -139,6 +141,11 @@ class PublishJobAdminService:
             previous_status = job.status
             previous_error = job.last_error
             now = datetime.now(UTC)
+            if job.schedule_id is not None:
+                schedule = await session.get(Schedule, job.schedule_id)
+                if schedule is not None:
+                    schedule.status = ScheduleStatus.SCHEDULED.value
+                    schedule.scheduled_at = now
             job.status = PublishJobStatus.QUEUED.value
             job.run_at = now
             job.locked_at = None

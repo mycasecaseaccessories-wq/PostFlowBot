@@ -90,7 +90,10 @@ class TelegramPublisher:
             raise
         except FloodWaitError as exc:
             # Telegram explicitly rejected/deferred this request; a delayed retry is safe.
-            raise RetryablePublishError(f"Telegram rate limit: wait {exc.seconds} seconds.") from exc
+            raise RetryablePublishError(
+                f"Telegram rate limit: wait {exc.seconds} seconds.",
+                retry_after_seconds=exc.seconds,
+            ) from exc
         except RPCError as exc:
             # Telegram's RPC response is definitive; do not retry invalid permissions/content.
             raise PermanentPublishError(f"Telegram rejected the publish request: {type(exc).__name__}.") from exc
