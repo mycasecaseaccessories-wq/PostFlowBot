@@ -325,19 +325,23 @@ class ContentService:
                 PublishJob.schedule_id.in_([item.id for item in schedules])
             ))).all()) if schedules else []
             jobs_by_schedule = {job.schedule_id: job for job in jobs}
-            return [
-                {
+            result = []
+            for item in schedules:
+                scheduled_at = item.scheduled_at
+                if scheduled_at.tzinfo is None:
+                    scheduled_at = scheduled_at.replace(tzinfo=UTC)
+                scheduled_local = scheduled_at.astimezone(ZoneInfo(item.timezone))
+                result.append({
                     "id": item.id,
                     "status": item.status,
                     "content_title": item.content.title or "Untitled",
                     "target_title": item.target_channel.title or str(item.target_channel.telegram_chat_id),
                     "target_channel_id": item.target_channel_id,
-                    "scheduled_at": item.scheduled_at,
+                    "scheduled_at": scheduled_local,
                     "timezone": item.timezone,
                     "job_status": jobs_by_schedule[item.id].status if item.id in jobs_by_schedule else "missing",
-                }
-                for item in schedules
-            ]
+                })
+            return result
 
     async def cancel_schedule(
         self, schedule_id: str, *, telegram_user_id: int
