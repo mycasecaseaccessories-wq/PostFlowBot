@@ -444,7 +444,7 @@ def build_router(
             return
         parts = message.text.split()
         if len(parts) > 2:
-            await message.answer("Usage: /schedules [scheduled|paused|cancelled|completed]")
+            await message.answer("Usage: /schedules [scheduled|paused|cancelled|completed|failed|uncertain]")
             return
         status = parts[1].lower() if len(parts) == 2 else None
         try:
