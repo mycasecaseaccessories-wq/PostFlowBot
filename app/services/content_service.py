@@ -270,6 +270,7 @@ class ContentService:
                     PublishJob.status.in_([
                         PublishJobStatus.QUEUED.value,
                         PublishJobStatus.PROCESSING.value,
+                        PublishJobStatus.UNCERTAIN.value,
                     ]),
                 ).limit(1))
                 if existing_job is not None:
