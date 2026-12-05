@@ -343,6 +343,7 @@ async def retry_uncertain_publish_job(
         schedule = await session.get(Schedule, job.schedule_id)
         if schedule is not None:
             schedule.status = ScheduleStatus.SCHEDULED.value
+            schedule.scheduled_at = now
     job.run_at = now
     job.locked_at = None
     job.last_error = None
