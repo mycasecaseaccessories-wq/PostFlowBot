@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime
 from html import escape
 
 from aiogram import Router
@@ -386,6 +387,155 @@ def build_router(
         except Exception as exc:
             await message.answer(f"Could not delete content: {escape(str(exc)[:400])}")
 
+    @router.message(Command("content_approve"))
+    async def content_approve_handler(message: Message) -> None:
+        if content_service is None or not message.from_user or not message.text:
+            await message.answer("Usage: /content_approve CONTENT_ID")
+            return
+        parts = message.text.split()
+        if len(parts) != 2:
+            await message.answer("Usage: /content_approve CONTENT_ID")
+            return
+        try:
+            await content_service.approve_content(
+                parts[1], telegram_user_id=message.from_user.id
+            )
+            await message.answer(
+                "Content approved and marked READY. "
+                "Use /content_schedule to assign target channels and a publish time."
+            )
+        except Exception as exc:
+            await message.answer(f"Could not approve content: {escape(str(exc)[:400])}")
+
+    @router.message(Command("content_schedule"))
+    async def content_schedule_handler(message: Message) -> None:
+        if content_service is None or not message.from_user or not message.text:
+            await message.answer(
+                "Usage: /content_schedule CONTENT_ID ISO_DATETIME TARGET_IDS"
+            )
+            return
+        parts = message.text.split(maxsplit=3)
+        if len(parts) != 4:
+            await message.answer(
+                "Usage: /content_schedule CONTENT_ID ISO_DATETIME TARGET_IDS\n"
+                "Example: /content_schedule ID 2026-12-06T08:00:00+06:30 1,2"
+            )
+            return
+        try:
+            scheduled_at = datetime.fromisoformat(parts[2].replace("Z", "+00:00"))
+            target_ids = [int(value) for value in parts[3].split(",") if value]
+            schedule_ids = await content_service.schedule_content(
+                parts[1],
+                target_channel_ids=target_ids,
+                scheduled_at=scheduled_at,
+                telegram_user_id=message.from_user.id,
+            )
+            await message.answer(
+                f"Scheduled for {len(schedule_ids)} target channel(s).\n"
+                + "\n".join(f"<code>{escape(value)}</code>" for value in schedule_ids)
+            )
+        except Exception as exc:
+            await message.answer(f"Could not schedule content: {escape(str(exc)[:400])}")
+
+    @router.message(Command("schedules"))
+    async def schedules_handler(message: Message) -> None:
+        if content_service is None or not message.text:
+            await message.answer("Schedule service is unavailable.")
+            return
+        parts = message.text.split()
+        if len(parts) > 2:
+            await message.answer("Usage: /schedules [scheduled|paused|cancelled|completed]")
+            return
+        status = parts[1].lower() if len(parts) == 2 else None
+        try:
+            rows = await content_service.list_schedules(status=status, limit=12)
+            if not rows:
+                await message.answer("No schedules found.")
+                return
+            lines = ["Content schedules"]
+            for item in rows:
+                lines.append(
+                    f"\n{escape(item['status'].upper())} · {escape(item['content_title'][:50])}"
+                    f"\nTarget: {escape(item['target_title'][:45])} (#{item['target_channel_id']})"
+                    f"\nTime: {item['scheduled_at']} · {escape(item['timezone'])}"
+                    f"\nJob: {escape(item['job_status'])}"
+                    f"\nID: <code>{escape(item['id'])}</code>"
+                )
+            await message.answer("\n".join(lines))
+        except Exception as exc:
+            await message.answer(f"Could not list schedules: {escape(str(exc)[:400])}")
+
+    @router.message(Command("schedule_cancel"))
+    async def schedule_cancel_handler(message: Message) -> None:
+        if content_service is None or not message.from_user or not message.text:
+            await message.answer("Usage: /schedule_cancel SCHEDULE_ID")
+            return
+        parts = message.text.split()
+        if len(parts) != 2:
+            await message.answer("Usage: /schedule_cancel SCHEDULE_ID")
+            return
+        try:
+            await content_service.cancel_schedule(
+                parts[1], telegram_user_id=message.from_user.id
+            )
+            await message.answer("Schedule cancelled; its queued publish job was cancelled.")
+        except Exception as exc:
+            await message.answer(f"Could not cancel schedule: {escape(str(exc)[:400])}")
+
+    @router.message(Command("schedule_reschedule"))
+    async def schedule_reschedule_handler(message: Message) -> None:
+        if content_service is None or not message.from_user or not message.text:
+            await message.answer("Usage: /schedule_reschedule SCHEDULE_ID ISO_DATETIME")
+            return
+        parts = message.text.split(maxsplit=2)
+        if len(parts) != 3:
+            await message.answer("Usage: /schedule_reschedule SCHEDULE_ID ISO_DATETIME")
+            return
+        try:
+            scheduled_at = datetime.fromisoformat(parts[2].replace("Z", "+00:00"))
+            await content_service.reschedule_schedule(
+                parts[1],
+                scheduled_at=scheduled_at,
+                telegram_user_id=message.from_user.id,
+            )
+            await message.answer("Schedule time updated.")
+        except Exception as exc:
+            await message.answer(f"Could not reschedule: {escape(str(exc)[:400])}")
+
+    @router.message(Command("schedule_pause"))
+    async def schedule_pause_handler(message: Message) -> None:
+        if content_service is None or not message.from_user or not message.text:
+            await message.answer("Usage: /schedule_pause SCHEDULE_ID")
+            return
+        parts = message.text.split()
+        if len(parts) != 2:
+            await message.answer("Usage: /schedule_pause SCHEDULE_ID")
+            return
+        try:
+            await content_service.pause_schedule(
+                parts[1], telegram_user_id=message.from_user.id
+            )
+            await message.answer("Schedule paused. It can be resumed before its scheduled time.")
+        except Exception as exc:
+            await message.answer(f"Could not pause schedule: {escape(str(exc)[:400])}")
+
+    @router.message(Command("schedule_resume"))
+    async def schedule_resume_handler(message: Message) -> None:
+        if content_service is None or not message.from_user or not message.text:
+            await message.answer("Usage: /schedule_resume SCHEDULE_ID")
+            return
+        parts = message.text.split()
+        if len(parts) != 2:
+            await message.answer("Usage: /schedule_resume SCHEDULE_ID")
+            return
+        try:
+            await content_service.resume_schedule(
+                parts[1], telegram_user_id=message.from_user.id
+            )
+            await message.answer("Schedule resumed.")
+        except Exception as exc:
+            await message.answer(f"Could not resume schedule: {escape(str(exc)[:400])}")
+
     @router.message(Command("media_status"))
     async def media_status_handler(message: Message) -> None:
         if media_service is None:
@@ -671,19 +821,32 @@ def build_router(
             "/target_on TARGET_ID\n/target_off TARGET_ID\n"
             "/content_new TITLE | BODY\n/contents [status]\n/content_show ID\n"
             "/content_edit ID title|value\n/content_duplicate ID\n"
-            "/content_archive ID\n/content_delete ID"
+            "/content_archive ID\n/content_delete ID\n/content_approve ID\n"
+            "/content_schedule ID ISO_DATETIME TARGET_IDS\n/schedules [status]\n"
+            "/schedule_cancel ID\n/schedule_reschedule ID ISO_DATETIME\n"
+            "/schedule_pause ID\n/schedule_resume ID"
         )
 
     @router.message(lambda message: message.text in CMS_PLACEHOLDER_BUTTONS or message.text == "📢 Channels")
     async def navigation_handler(message: Message) -> None:
         if message.text == "📢 Channels":
             await message.answer("Channel management commands: /sources /targets /routes")
+        elif message.text == "📅 Scheduler":
+            await message.answer(
+                "Scheduling commands:\n/content_approve ID\n"
+                "/content_schedule ID ISO_DATETIME TARGET_IDS\n/schedules [status]\n"
+                "/schedule_cancel ID\n/schedule_reschedule ID ISO_DATETIME\n"
+                "/schedule_pause ID\n/schedule_resume ID"
+            )
         elif message.text == "📝 Content":
             await message.answer(
                 "Content commands:\n"
                 "/content_new TITLE | BODY\n/contents [status]\n/content_show ID\n"
                 "/content_edit ID title|value\n/content_duplicate ID\n"
-                "/content_archive ID\n/content_delete ID"
+                "/content_archive ID\n/content_delete ID\n/content_approve ID\n"
+                "/content_schedule ID ISO_DATETIME TARGET_IDS\n/schedules [status]\n"
+                "/schedule_cancel ID\n/schedule_reschedule ID ISO_DATETIME\n"
+                "/schedule_pause ID\n/schedule_resume ID"
             )
         else:
             await message.answer(FOUNDATION_NOTICE)
