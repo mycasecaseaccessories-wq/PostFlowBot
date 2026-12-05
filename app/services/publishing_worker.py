@@ -339,6 +339,10 @@ async def retry_uncertain_publish_job(
     now = datetime.now(UTC)
     previous_error = job.last_error
     job.status = PublishJobStatus.QUEUED.value
+    if job.schedule_id is not None:
+        schedule = await session.get(Schedule, job.schedule_id)
+        if schedule is not None:
+            schedule.status = ScheduleStatus.SCHEDULED.value
     job.run_at = now
     job.locked_at = None
     job.last_error = None
@@ -391,6 +395,10 @@ async def mark_stale_processing_job_uncertain(
         attempt.finished_at = now
 
     job.status = PublishJobStatus.UNCERTAIN.value
+    if job.schedule_id is not None:
+        schedule = await session.get(Schedule, job.schedule_id)
+        if schedule is not None:
+            schedule.status = ScheduleStatus.UNCERTAIN.value
     job.last_error = "Worker stopped while delivery outcome was unknown; operator review required."
     job.locked_at = None
     job.updated_at = now
