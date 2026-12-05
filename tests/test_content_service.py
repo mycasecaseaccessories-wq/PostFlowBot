@@ -79,6 +79,101 @@ async def test_duplicate_creates_independent_manual_draft(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_approval_and_multi_target_schedule_creates_durable_jobs(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "cms-schedule.db"))
+    await database.initialize()
+    service = ContentService(database.session_factory, default_timezone="Asia/Bangkok")
+    content_id = await service.create_draft(
+        title="Scheduled post",
+        body_text="A post for two channels",
+        telegram_user_id=42,
+    )
+    async with database.session() as session:
+        first = TargetChannel(
+            telegram_chat_id=-1001234567001,
+            title="Target One",
+            posting_permission_status="verified",
+        )
+        second = TargetChannel(
+            telegram_chat_id=-1001234567002,
+            title="Target Two",
+            posting_permission_status="verified",
+        )
+        session.add_all([first, second])
+        await session.flush()
+        target_ids = [first.id, second.id]
+        await session.commit()
+
+    await service.approve_content(content_id, telegram_user_id=42)
+    schedule_time = datetime.now(UTC) + timedelta(days=1)
+    schedule_ids = await service.schedule_content(
+        content_id,
+        target_channel_ids=target_ids,
+        scheduled_at=schedule_time,
+        telegram_user_id=42,
+    )
+    assert len(schedule_ids) == 2
+    schedules = await service.list_schedules(status="scheduled")
+    assert {item["id"] for item in schedules} == set(schedule_ids)
+    assert {item["target_channel_id"] for item in schedules} == set(target_ids)
+    assert {item["job_status"] for item in schedules} == {"queued"}
+
+    async with database.session() as session:
+        jobs = list((await session.scalars(select(PublishJob))).all())
+        assert len(jobs) == 2
+        assert len({job.idempotency_key for job in jobs}) == 2
+        assert all(job.run_at is not None for job in jobs)
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_schedule_pause_resume_reschedule_and_cancel(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "cms-schedule-controls.db"))
+    await database.initialize()
+    service = ContentService(database.session_factory)
+    content_id = await service.create_draft(
+        title="Schedule controls",
+        body_text="Test schedule lifecycle",
+        telegram_user_id=42,
+    )
+    async with database.session() as session:
+        target = TargetChannel(
+            telegram_chat_id=-1001234567999,
+            title="Schedule controls target",
+            posting_permission_status="verified",
+        )
+        session.add(target)
+        await session.flush()
+        target_id = target.id
+        await session.commit()
+
+    await service.approve_content(content_id, telegram_user_id=42)
+    schedule_ids = await service.schedule_content(
+        content_id,
+        target_channel_ids=[target_id],
+        scheduled_at=datetime.now(UTC) + timedelta(days=2),
+        telegram_user_id=42,
+    )
+    schedule_id = schedule_ids[0]
+    await service.pause_schedule(schedule_id, telegram_user_id=42)
+    assert (await service.list_schedules(status="paused"))[0]["id"] == schedule_id
+    await service.resume_schedule(schedule_id, telegram_user_id=42)
+    await service.reschedule_schedule(
+        schedule_id,
+        scheduled_at=datetime.now(UTC) + timedelta(days=3),
+        telegram_user_id=42,
+    )
+    await service.cancel_schedule(schedule_id, telegram_user_id=42)
+    assert (await service.list_schedules(status="cancelled"))[0]["id"] == schedule_id
+    async with database.session() as session:
+        job = await session.scalar(select(PublishJob).where(
+            PublishJob.schedule_id == schedule_id
+        ))
+        assert job.status == PublishJobStatus.CANCELLED.value
+    await database.close()
+
+
+@pytest.mark.asyncio
 async def test_archive_and_delete_cancel_queued_jobs(tmp_path: Path):
     database = Database(make_settings(tmp_path / "cms-archive.db"))
     await database.initialize()
