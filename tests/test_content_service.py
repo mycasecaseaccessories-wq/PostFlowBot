@@ -46,10 +46,10 @@ async def test_manual_draft_create_list_get_and_update(tmp_path: Path):
     assert content.created_by is not None
     assert [item.id for item in await service.list_contents(status="draft")] == [content_id]
 
-    updated = await service.update_draft(content_id, field="body", value="Updated body")
+    updated = await service.update_draft(content_id, field="body", value="Updated body", telegram_user_id=42)
     assert updated.body_text == "Updated body"
     assert updated.caption == "Updated body"
-    updated = await service.update_draft(content_id, field="title", value="Updated title")
+    updated = await service.update_draft(content_id, field="title", value="Updated title", telegram_user_id=42)
     assert updated.title == "Updated title"
 
     await database.close()
@@ -105,7 +105,7 @@ async def test_archive_and_delete_cancel_queued_jobs(tmp_path: Path):
         ))
         await session.commit()
 
-    await service.archive_content(content_id)
+    await service.archive_content(content_id, telegram_user_id=42)
     async with database.session() as session:
         content = await session.get(Content, content_id)
         job = await session.scalar(select(PublishJob).where(
@@ -113,8 +113,10 @@ async def test_archive_and_delete_cancel_queued_jobs(tmp_path: Path):
         ))
         assert content.status == ContentStatus.ARCHIVED.value
         assert job.status == PublishJobStatus.CANCELLED.value
+    archived = await service.list_contents(status="archived")
+    assert [item.id for item in archived] == [content_id]
 
-    await service.delete_content(content_id)
+    await service.delete_content(content_id, telegram_user_id=42)
     assert await service.get_content(content_id) is None
     assert await service.list_contents() == []
     await database.close()
