@@ -115,6 +115,8 @@ async def test_archive_and_delete_cancel_queued_jobs(tmp_path: Path):
         assert job.status == PublishJobStatus.CANCELLED.value
     archived = await service.list_contents(status="archived")
     assert [item.id for item in archived] == [content_id]
+    archived = await service.list_contents(status="archived")
+    assert [item.id for item in archived] == [content_id]
 
     await service.delete_content(content_id, telegram_user_id=42)
     assert await service.get_content(content_id) is None
