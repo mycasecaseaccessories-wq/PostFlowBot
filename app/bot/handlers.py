@@ -308,7 +308,7 @@ def build_router(
 
     @router.message(Command("content_edit"))
     async def content_edit_handler(message: Message) -> None:
-        if content_service is None or not message.text:
+        if content_service is None or not message.from_user or not message.text:
             await message.answer("Usage: /content_edit CONTENT_ID title|new title")
             return
         parts = message.text.split(maxsplit=2)
@@ -324,7 +324,10 @@ def build_router(
             return
         try:
             item = await content_service.update_draft(
-                parts[1], field=field.strip().lower(), value=value
+                parts[1],
+                field=field.strip().lower(),
+                value=value,
+                telegram_user_id=message.from_user.id,
             )
             await message.answer(f"Draft updated: <code>{escape(item.id)}</code>")
         except Exception as exc:
@@ -351,7 +354,7 @@ def build_router(
 
     @router.message(Command("content_archive"))
     async def content_archive_handler(message: Message) -> None:
-        if content_service is None or not message.text:
+        if content_service is None or not message.from_user or not message.text:
             await message.answer("Usage: /content_archive CONTENT_ID")
             return
         parts = message.text.split()
@@ -359,14 +362,16 @@ def build_router(
             await message.answer("Usage: /content_archive CONTENT_ID")
             return
         try:
-            await content_service.archive_content(parts[1])
+            await content_service.archive_content(
+                parts[1], telegram_user_id=message.from_user.id
+            )
             await message.answer("Content archived. Queued publish jobs were cancelled.")
         except Exception as exc:
             await message.answer(f"Could not archive content: {escape(str(exc)[:400])}")
 
     @router.message(Command("content_delete"))
     async def content_delete_handler(message: Message) -> None:
-        if content_service is None or not message.text:
+        if content_service is None or not message.from_user or not message.text:
             await message.answer("Usage: /content_delete CONTENT_ID")
             return
         parts = message.text.split()
@@ -374,7 +379,9 @@ def build_router(
             await message.answer("Usage: /content_delete CONTENT_ID")
             return
         try:
-            await content_service.delete_content(parts[1])
+            await content_service.delete_content(
+                parts[1], telegram_user_id=message.from_user.id
+            )
             await message.answer("Content soft-deleted. Delivery history and media records are preserved.")
         except Exception as exc:
             await message.answer(f"Could not delete content: {escape(str(exc)[:400])}")
