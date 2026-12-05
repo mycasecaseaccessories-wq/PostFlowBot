@@ -119,6 +119,13 @@ async def test_approval_and_multi_target_schedule_creates_durable_jobs(tmp_path:
     assert {item["job_status"] for item in schedules} == {"queued"}
     assert all(item["scheduled_at"].utcoffset().total_seconds() == 23400 for item in schedules)
     assert all(item["timezone"] == "Asia/Bangkok" for item in schedules)
+    with pytest.raises(ValueError, match="active publish job"):
+        await service.schedule_content(
+            content_id,
+            target_channel_ids=[target_ids[0]],
+            scheduled_at=schedule_time + timedelta(hours=1),
+            telegram_user_id=42,
+        )
 
     async with database.session() as session:
         jobs = list((await session.scalars(select(PublishJob))).all())
