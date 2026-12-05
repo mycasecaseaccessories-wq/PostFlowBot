@@ -43,6 +43,8 @@ class ScheduleStatus(StrEnum):
     SCHEDULED = "scheduled"
     PAUSED = "paused"
     COMPLETED = "completed"
+    FAILED = "failed"
+    UNCERTAIN = "uncertain"
     CANCELLED = "cancelled"
 
 
