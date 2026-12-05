@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import json
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.database import Admin, Content, ContentMedia, ContentTag
-from app.database.automation_models import PublishJob, PublishJobStatus
+from app.database.automation_models import AuditEvent, PublishJob, PublishJobStatus
 from app.database.cms_models import ContentOrigin, ContentStatus, ContentType
 
 
@@ -52,6 +53,14 @@ class ContentService:
                 created_by=admin.id,
             )
             session.add(content)
+            await session.flush()
+            session.add(AuditEvent(
+                actor_admin_id=admin.id,
+                action="content.create",
+                entity_type="content",
+                entity_id=content.id,
+                details_json=json.dumps({"origin": ContentOrigin.MANUAL.value}),
+            ))
             await session.commit()
             return content.id
 
@@ -64,12 +73,18 @@ class ContentService:
         async with self.session_factory() as session:
             statement = (
                 select(Content)
-                .where(Content.deleted_at.is_(None), Content.is_active.is_(True))
+                .where(Content.deleted_at.is_(None))
                 .order_by(Content.updated_at.desc())
                 .limit(limit)
             )
             if status is not None:
                 statement = statement.where(Content.status == status)
+                if status == ContentStatus.ARCHIVED.value:
+                    statement = statement.where(Content.is_archived.is_(True))
+                else:
+                    statement = statement.where(Content.is_active.is_(True))
+            else:
+                statement = statement.where(Content.is_active.is_(True))
             return list((await session.scalars(statement)).all())
 
     async def get_content(self, content_id: str) -> Content | None:
@@ -104,6 +119,12 @@ class ContentService:
                 content.body_text = value
                 content.caption = value
             content.updated_at = datetime.now(UTC)
+            session.add(AuditEvent(
+                action="content.update",
+                entity_type="content",
+                entity_id=content.id,
+                details_json=json.dumps({"field": field}),
+            ))
             await session.commit()
             return content
 
@@ -146,6 +167,13 @@ class ContentService:
                 ))
             for link in tag_links:
                 session.add(ContentTag(content_id=duplicate.id, tag_id=link.tag_id))
+            session.add(AuditEvent(
+                actor_admin_id=admin.id,
+                action="content.duplicate",
+                entity_type="content",
+                entity_id=duplicate.id,
+                details_json=json.dumps({"source_content_id": source.id}),
+            ))
             await session.commit()
             return duplicate.id
 
@@ -168,6 +196,11 @@ class ContentService:
                 job.status = PublishJobStatus.CANCELLED.value
                 job.last_error = "Content was archived before publication."
                 job.updated_at = now
+            session.add(AuditEvent(
+                action="content.archive",
+                entity_type="content",
+                entity_id=content.id,
+            ))
             await session.commit()
 
     async def delete_content(self, content_id: str) -> None:
@@ -191,4 +224,9 @@ class ContentService:
                 job.status = PublishJobStatus.CANCELLED.value
                 job.last_error = "Content was deleted before publication."
                 job.updated_at = now
+            session.add(AuditEvent(
+                action="content.delete",
+                entity_type="content",
+                entity_id=content.id,
+            ))
             await session.commit()
