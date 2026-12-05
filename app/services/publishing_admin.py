@@ -145,6 +145,7 @@ class PublishJobAdminService:
                 schedule = await session.get(Schedule, job.schedule_id)
                 if schedule is not None:
                     schedule.status = ScheduleStatus.SCHEDULED.value
+                    schedule.scheduled_at = now
             job.status = PublishJobStatus.QUEUED.value
             job.run_at = now
             job.locked_at = None
