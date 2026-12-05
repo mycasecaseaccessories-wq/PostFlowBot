@@ -256,7 +256,9 @@ class MessageIntakeService:
 
             original_text = content.caption or content.body_text or ""
             transformed = original_text
-            if content.origin != ContentOrigin.MANUAL.value and content.source_channel_id is not None:
+            if content.origin != ContentOrigin.MANUAL.value:
+                if content.source_channel_id is None:
+                    return None
                 route = await session.scalar(select(RepostRule).where(
                     RepostRule.source_channel_id == content.source_channel_id,
                     RepostRule.target_channel_id == target_channel_id,
