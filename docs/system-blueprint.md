@@ -15,7 +15,7 @@ The platform supports three content intake paths:
 
 The current repository already contains the async aiogram admin bot, Telethon client boundary, channel/routing models, SQLAlchemy database layer, Alembic migrations, CMS persistence models, and a listener/scheduler lifecycle. These are retained and extended rather than replaced.
 
-The existing publisher is intentionally a no-op and the CMS navigation is placeholder-only. No production publishing capability is claimed by this blueprint.
+The repository currently includes a working Telethon-backed publisher for text, single media, and albums, a durable publish worker, per-message delivery receipts, and audited admin recovery commands. The publisher is wired to the authorized Telethon user client, not the Telegram Bot API. The worker remains opt-in and is disabled by default. The Telegram admin bot's CMS navigation is still placeholder-only; a responsive web dashboard and manual CMS authoring workflow are not yet implemented. Live Telegram staging verification and production release gates remain outstanding.
 
 ## High-level architecture
 
@@ -29,7 +29,7 @@ AI Draft Provider ────────────────────�
 Authorized Source Channel Listener ─────────┤
                                              ├── Approval Workflow
                                              ├── Schedule & Durable Job Queue
-                                             ├── Telegram Bot API Publisher
+                                             ├── Telethon Publisher (current implementation)
                                              ├── Retry / Idempotency / Audit Log
                                              └── Analytics & Notifications
 ```
@@ -79,7 +79,7 @@ Authorized Source Channel Listener ─────────┤
 - Retry transient failures with bounded exponential backoff; permanent permission/format errors require admin action.
 - Rate-limit per bot/channel and record Telegram message IDs.
 - Support one-off and recurring schedules, queue ordering, pause/resume, and publish-now.
-- Publish through Telegram Bot API for target channels; use Telethon only for authorized source listening where required.
+- Current implementation publishes through the authorized Telethon user client for both source listening and target delivery. A Bot API publisher would be a separate future adapter, not the current transport.
 
 ### 7. Telegram admin bot
 - /start, /help, /status
@@ -119,16 +119,29 @@ Retain existing Admin, SourceChannel, TargetChannel, RepostRule, RepostHistory, 
 
 Use explicit foreign keys, indexes for queue/status/time lookups, UTC timestamps, and unique idempotency constraints. Migrations must be additive and tested against a disposable database before any real database is upgraded.
 
-## Delivery phases
+## Verified implementation status (repository audit: 2026-12-05)
 
-1. Foundation: confirm repository baseline, document architecture, define migrations and environment boundaries.
-2. Channel operations: channel CRUD, permission verification, routing rules, safe listener filtering.
-3. Content studio: draft CRUD, media upload/library, preview, approval.
-4. Publishing: Bot API publisher, durable queue, schedule worker, retries, idempotency, history.
-5. AI assistant: provider adapter, editable generation, approval gates, usage/error records.
-6. Dashboard: responsive web UI connected to the same service layer.
-7. Telegram controls: admin commands, inline approvals, notifications.
-8. Hardening: tests, backups, observability, staging verification, production release.
+Implemented in the current repository:
+- Async Telegram admin bot, allow-listed administrator access, source/target channel management, routing rules, and permission checks.
+- CMS persistence models and Alembic migrations for categories, collections, content, media, and tags.
+- Source-channel intake, album grouping, local persistent media storage, route-specific text transformations, and bounded media retries.
+- Telethon-backed text/media/album publishing, durable queue worker, delivery receipts, conservative uncertain-send handling, and admin job inspection/recovery commands.
+- Docker runtime hardening and CI migration/container smoke tests.
+
+Not yet implemented or not yet verified:
+- CMS dashboard navigation is placeholder-only; manual content CRUD and a responsive web dashboard are not available in the current admin UI.
+- AI-assisted drafting, approval workflows, and the planned workspace/role model are not established as complete.
+- Live private-channel staging delivery and receipt verification remains pending.
+- Target-host backup/restore rehearsal, deployment security/persistence checks, and production release authorization remain pending.
+
+## Remaining delivery phases
+
+1. Complete CMS content CRUD and media-library workflows using the existing CMS models.
+2. Add content-to-multiple-target assignment and a timezone-aware schedule/calendar UI with durable job controls.
+3. Add approval and audit workflows, then AI drafting behind an explicit provider adapter and review gate.
+4. Complete Telegram staging text/photo/album send and receipt verification using isolated test resources.
+5. Complete target-host backup/restore, persistent-volume, restart, security, and migration checks.
+6. Obtain explicit production release authorization. Keep publishing disabled until then.
 
 ## Security and production boundaries
 
