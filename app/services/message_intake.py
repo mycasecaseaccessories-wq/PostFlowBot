@@ -236,35 +236,41 @@ class MessageIntakeService:
     async def build_publish_payload(
         self, *, content_id: str, target_channel_id: int,
     ) -> PublishPayload | None:
-        """Build a route-specific, transformed payload without mutating source content.
-
-        The future publisher consumes this method so each target receives its own
-        text and ordered media list while the canonical CMS content stays intact.
-        """
+        """Build a safe target payload for manual CMS posts or imported route posts."""
         async with self.session_factory() as session:
-            row = (await session.execute(
-                select(Content, RepostRule)
-                .join(RepostRule, RepostRule.source_channel_id == Content.source_channel_id)
-                .join(TargetChannel, TargetChannel.id == RepostRule.target_channel_id)
-                .where(
-                    Content.id == content_id,
-                    Content.is_archived.is_(False),
+            target = await session.get(TargetChannel, target_channel_id)
+            if (
+                target is None
+                or not target.is_active
+                or target.posting_permission_status != "verified"
+            ):
+                return None
+
+            content = await session.get(Content, content_id)
+            if (
+                content is None
+                or content.is_archived
+                or not content.is_active
+            ):
+                return None
+
+            original_text = content.caption or content.body_text or ""
+            transformed = original_text
+            if content.origin != ContentOrigin.MANUAL.value and content.source_channel_id is not None:
+                route = await session.scalar(select(RepostRule).where(
+                    RepostRule.source_channel_id == content.source_channel_id,
                     RepostRule.target_channel_id == target_channel_id,
                     RepostRule.is_active.is_(True),
-                    TargetChannel.is_active.is_(True),
-                    TargetChannel.posting_permission_status == "verified",
+                ))
+                if route is None:
+                    return None
+                transformed = transform_text(
+                    original_text,
+                    remove_usernames=route.remove_usernames,
+                    remove_links=route.remove_links,
+                    remove_keywords=route.remove_keywords,
                 )
-            )).one_or_none()
-            if row is None:
-                return None
-            content, route = row
-            original_text = content.caption or content.body_text or ""
-            transformed = transform_text(
-                original_text,
-                remove_usernames=route.remove_usernames,
-                remove_links=route.remove_links,
-                remove_keywords=route.remove_keywords,
-            )
+
             preserved_entities: tuple[dict, ...] = ()
             if transformed == original_text and content.formatting_entities:
                 try:
