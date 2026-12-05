@@ -63,7 +63,9 @@ class Application:
             media_retry_max_attempts=settings.media_retry_max_attempts,
         )
         self.publishing_admin = PublishJobAdminService(self.database.session_factory)
-        self.content_service = ContentService(self.database.session_factory)
+        self.content_service = ContentService(
+            self.database.session_factory, default_timezone=settings.timezone
+        )
         self.permission_service = ChannelPermissionService(self.database.session_factory, self.telethon)
         self.listener = MessageListenerService(
             self.telethon.get_client(), self.status_service, self.message_intake
