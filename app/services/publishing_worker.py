@@ -54,7 +54,17 @@ class Publisher(Protocol):
 
 
 class RetryablePublishError(Exception):
-    """The transport has confirmed that Telegram did not accept the post."""
+    """A confirmed rejection that may be retried after an optional server delay."""
+
+    def __init__(
+        self, message: str, *, retry_after_seconds: int | float | None = None
+    ) -> None:
+        super().__init__(message)
+        if retry_after_seconds is not None and retry_after_seconds < 0:
+            raise ValueError("retry_after_seconds cannot be negative.")
+        self.retry_after_seconds = (
+            float(retry_after_seconds) if retry_after_seconds is not None else None
+        )
 
 
 class PermanentPublishError(Exception):
@@ -243,7 +253,12 @@ class PublishingWorker:
             job.locked_at = None
             job.updated_at = now
             if attempt_number < max_attempts:
-                delay = min(self.retry_base_seconds * (2 ** (attempt_number - 1)), self.retry_max_seconds)
+                backoff_delay = min(
+                    self.retry_base_seconds * (2 ** (attempt_number - 1)),
+                    self.retry_max_seconds,
+                )
+                server_delay = getattr(error, "retry_after_seconds", None)
+                delay = max(backoff_delay, float(server_delay or 0))
                 job.status = PublishJobStatus.QUEUED.value
                 job.run_at = now + timedelta(seconds=delay)
             else:
