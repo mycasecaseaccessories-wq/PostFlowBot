@@ -12,6 +12,7 @@ from app.database.automation_models import PublishJobStatus
 from app.database.database import Database
 from app.database.cms_models import ContentOrigin, ContentStatus
 from app.services.content_service import ContentService
+from app.services.message_intake import MessageIntakeService
 
 
 def make_settings(path: Path):
@@ -132,6 +133,38 @@ async def test_approval_and_multi_target_schedule_creates_durable_jobs(tmp_path:
         assert len(jobs) == 2
         assert len({job.idempotency_key for job in jobs}) == 2
         assert all(job.run_at is not None for job in jobs)
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_cms_content_builds_publish_payload_without_repost_route(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "cms-manual-payload.db"))
+    await database.initialize()
+    content_service = ContentService(database.session_factory)
+    content_id = await content_service.create_draft(
+        title="Manual CMS post",
+        body_text="Publish this manual draft",
+        telegram_user_id=42,
+    )
+    await content_service.approve_content(content_id, telegram_user_id=42)
+    async with database.session() as session:
+        target = TargetChannel(
+            telegram_chat_id=-1001234567888,
+            title="Manual CMS destination",
+            posting_permission_status="verified",
+        )
+        session.add(target)
+        await session.commit()
+        target_id = target.id
+
+    intake = MessageIntakeService(database.session_factory)
+    payload = await intake.build_publish_payload(
+        content_id=content_id,
+        target_channel_id=target_id,
+    )
+    assert payload is not None
+    assert payload.text == "Publish this manual draft"
+    assert payload.media == ()
     await database.close()
 
 
