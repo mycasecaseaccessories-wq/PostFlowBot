@@ -23,6 +23,8 @@ from app.database.automation_models import (
     PublishAttemptOutcome,
     PublishJob,
     PublishJobStatus,
+    Schedule,
+    ScheduleStatus,
 )
 from app.services.publishing_queue import claim_next_publish_job
 
@@ -218,6 +220,10 @@ class PublishingWorker:
             if job is None or attempt is None:
                 raise RuntimeError("Publish job or attempt disappeared before result persistence.")
             job.status = PublishJobStatus.PUBLISHED.value
+            if job.schedule_id is not None:
+                schedule = await session.get(Schedule, job.schedule_id)
+                if schedule is not None:
+                    schedule.status = ScheduleStatus.COMPLETED.value
             job.telegram_message_id = int(message_ids[0])
             job.locked_at = None
             job.last_error = None
@@ -263,6 +269,10 @@ class PublishingWorker:
                 job.run_at = now + timedelta(seconds=delay)
             else:
                 job.status = PublishJobStatus.FAILED.value
+                if job.schedule_id is not None:
+                    schedule = await session.get(Schedule, job.schedule_id)
+                    if schedule is not None:
+                        schedule.status = ScheduleStatus.FAILED.value
             await session.commit()
 
     async def _record_permanent_failure(
@@ -275,6 +285,10 @@ class PublishingWorker:
             if job is None or attempt is None:
                 raise RuntimeError("Publish job or attempt disappeared before failure persistence.")
             job.status = PublishJobStatus.FAILED.value
+            if job.schedule_id is not None:
+                schedule = await session.get(Schedule, job.schedule_id)
+                if schedule is not None:
+                    schedule.status = ScheduleStatus.FAILED.value
             job.last_error = str(error)[:4000]
             job.locked_at = None
             job.updated_at = now
@@ -294,6 +308,10 @@ class PublishingWorker:
             if job is None or attempt is None:
                 raise RuntimeError("Publish job or attempt disappeared before uncertainty persistence.")
             job.status = PublishJobStatus.UNCERTAIN.value
+            if job.schedule_id is not None:
+                schedule = await session.get(Schedule, job.schedule_id)
+                if schedule is not None:
+                    schedule.status = ScheduleStatus.UNCERTAIN.value
             job.last_error = str(error)[:4000]
             job.locked_at = None
             job.updated_at = now
