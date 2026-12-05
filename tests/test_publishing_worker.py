@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.config.settings import load_settings
-from app.database import Admin, Content, PublishAttempt, PublishJob, TargetChannel
+from app.database import Admin, Content, PublishAttempt, PublishJob, Schedule, ScheduleStatus, TargetChannel
 from app.database.automation_models import PublishDeliveryReceipt
 from app.database.automation_models import PublishJobStatus
 from app.database.database import Database
@@ -93,6 +93,48 @@ async def test_worker_persists_success_and_message_id(tmp_path: Path):
         assert len(attempts) == 1
         assert attempts[0].outcome == "published"
         assert attempts[0].telegram_message_id == 777
+    await database.close()
+
+
+@pytest.mark.asyncio
+async def test_worker_marks_schedule_completed_after_success(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "worker-schedule-success.db"))
+    await database.initialize()
+    async with database.session() as session:
+        target = TargetChannel(
+            telegram_chat_id=-1001234500001,
+            title="Scheduled test target",
+            posting_permission_status="verified",
+        )
+        content = Content(title="Scheduled post", caption="Hello from the queue")
+        session.add_all([target, content])
+        await session.flush()
+        schedule = Schedule(
+            content_id=content.id,
+            target_channel_id=target.id,
+            status="scheduled",
+            scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+            timezone="UTC",
+        )
+        session.add(schedule)
+        await session.flush()
+        job = PublishJob(
+            schedule_id=schedule.id,
+            content_id=content.id,
+            target_channel_id=target.id,
+            idempotency_key="worker-schedule-success",
+            run_at=datetime.now(UTC) - timedelta(seconds=1),
+            max_attempts=3,
+        )
+        session.add(job)
+        schedule_id = schedule.id
+        await session.commit()
+
+    worker = PublishingWorker(database.session_factory, FakePublisher())
+    assert await worker.run_once() is True
+    async with database.session() as session:
+        schedule = await session.get(Schedule, schedule_id)
+        assert schedule.status == ScheduleStatus.COMPLETED.value
     await database.close()
 
 
