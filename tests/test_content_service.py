@@ -118,7 +118,7 @@ async def test_approval_and_multi_target_schedule_creates_durable_jobs(tmp_path:
     assert {item["id"] for item in schedules} == set(schedule_ids)
     assert {item["target_channel_id"] for item in schedules} == set(target_ids)
     assert {item["job_status"] for item in schedules} == {"queued"}
-    assert all(item["scheduled_at"].utcoffset().total_seconds() == 23400 for item in schedules)
+    assert all(item["scheduled_at"].utcoffset().total_seconds() == 25200 for item in schedules)
     assert all(item["timezone"] == "Asia/Bangkok" for item in schedules)
     with pytest.raises(ValueError, match="active publish job"):
         await service.schedule_content(
