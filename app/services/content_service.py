@@ -95,7 +95,8 @@ class ContentService:
             return content
 
     async def update_draft(
-        self, content_id: str, *, field: str, value: str
+        self, content_id: str, *, field: str, value: str,
+        telegram_user_id: int,
     ) -> Content:
         if field not in {"title", "body"}:
             raise ValueError("Editable fields are title and body.")
@@ -105,6 +106,7 @@ class ContentService:
         if field == "title" and len(value) > 255:
             raise ValueError("Title must be 255 characters or fewer.")
         async with self.session_factory() as session:
+            admin = await self._active_admin(session, telegram_user_id)
             content = await session.get(Content, content_id)
             if content is None or content.deleted_at is not None:
                 raise LookupError("Content was not found.")
@@ -120,6 +122,7 @@ class ContentService:
                 content.caption = value
             content.updated_at = datetime.now(UTC)
             session.add(AuditEvent(
+                actor_admin_id=admin.id,
                 action="content.update",
                 entity_type="content",
                 entity_id=content.id,
@@ -177,8 +180,11 @@ class ContentService:
             await session.commit()
             return duplicate.id
 
-    async def archive_content(self, content_id: str) -> None:
+    async def archive_content(
+        self, content_id: str, *, telegram_user_id: int
+    ) -> None:
         async with self.session_factory() as session:
+            admin = await self._active_admin(session, telegram_user_id)
             content = await session.get(Content, content_id)
             if content is None or content.deleted_at is not None:
                 raise LookupError("Content was not found.")
@@ -197,15 +203,19 @@ class ContentService:
                 job.last_error = "Content was archived before publication."
                 job.updated_at = now
             session.add(AuditEvent(
+                actor_admin_id=admin.id,
                 action="content.archive",
                 entity_type="content",
                 entity_id=content.id,
             ))
             await session.commit()
 
-    async def delete_content(self, content_id: str) -> None:
+    async def delete_content(
+        self, content_id: str, *, telegram_user_id: int
+    ) -> None:
         """Soft-delete content; never physically remove its delivery history or media."""
         async with self.session_factory() as session:
+            admin = await self._active_admin(session, telegram_user_id)
             content = await session.get(Content, content_id)
             if content is None or content.deleted_at is not None:
                 raise LookupError("Content was not found.")
@@ -225,6 +235,7 @@ class ContentService:
                 job.last_error = "Content was deleted before publication."
                 job.updated_at = now
             session.add(AuditEvent(
+                actor_admin_id=admin.id,
                 action="content.delete",
                 entity_type="content",
                 entity_id=content.id,
