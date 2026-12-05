@@ -264,6 +264,18 @@ class ContentService:
                     raise PermissionError(
                         f"Target #{target_id} is inactive or its posting permission is unverified."
                     )
+                existing_job = await session.scalar(select(PublishJob.id).where(
+                    PublishJob.content_id == content.id,
+                    PublishJob.target_channel_id == target_id,
+                    PublishJob.status.in_([
+                        PublishJobStatus.QUEUED.value,
+                        PublishJobStatus.PROCESSING.value,
+                    ]),
+                ).limit(1))
+                if existing_job is not None:
+                    raise ValueError(
+                        f"Content already has an active publish job for target #{target_id}."
+                    )
 
             schedule_ids: list[str] = []
             for target_id in target_channel_ids:
