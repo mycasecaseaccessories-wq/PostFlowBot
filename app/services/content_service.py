@@ -438,7 +438,10 @@ class ContentService:
             schedule = await session.get(Schedule, schedule_id)
             if schedule is None or schedule.status != ScheduleStatus.PAUSED.value:
                 raise LookupError("Paused schedule was not found.")
-            if schedule.scheduled_at <= datetime.now(UTC):
+            scheduled_time = schedule.scheduled_at
+            if scheduled_time.tzinfo is None:
+                scheduled_time = scheduled_time.replace(tzinfo=UTC)
+            if scheduled_time <= datetime.now(UTC):
                 raise ValueError("The paused schedule time has passed; reschedule it instead.")
             job = await session.scalar(select(PublishJob).where(
                 PublishJob.schedule_id == schedule.id
