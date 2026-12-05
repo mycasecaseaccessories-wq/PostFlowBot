@@ -129,7 +129,7 @@ Implemented in the current repository:
 - Docker runtime hardening and CI migration/container smoke tests.
 
 Not yet implemented or not yet verified:
-- Basic manual text-draft CRUD is now available through Telegram admin commands (/content_new, /contents, /content_show, /content_edit, /content_duplicate, /content_archive, /content_delete), with audit events and queued-job cancellation on archive/delete. A responsive web dashboard, media upload/edit from the CMS UI, and visual calendar are not yet available.
+- Manual text-draft CRUD and approval are available through Telegram admin commands. Approved content can be scheduled to multiple verified target channels with timezone-aware timestamps; schedules can be listed, cancelled, paused, resumed, and rescheduled. Mutations are audited and archive/delete cancels queued jobs. A responsive web dashboard, media upload/edit from the CMS UI, and visual calendar are not yet available.
 - AI-assisted drafting, approval workflows, and the planned workspace/role model are not established as complete.
 - Live private-channel staging delivery and receipt verification remains pending.
 - Target-host backup/restore rehearsal, deployment security/persistence checks, and production release authorization remain pending.
