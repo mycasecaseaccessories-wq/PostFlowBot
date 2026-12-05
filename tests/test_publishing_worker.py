@@ -119,6 +119,35 @@ async def test_worker_retries_only_confirmed_retryable_failure(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_worker_honors_telegram_retry_after_beyond_backoff_cap(tmp_path: Path):
+    database = Database(make_settings(tmp_path / "worker-floodwait.db"))
+    await database.initialize()
+    job_id = await create_due_job(database)
+    publisher = FakePublisher(
+        error=RetryablePublishError(
+            "Telegram rate limit", retry_after_seconds=1800
+        )
+    )
+    worker = PublishingWorker(
+        database.session_factory,
+        publisher,
+        retry_base_seconds=30,
+        retry_max_seconds=900,
+    )
+
+    before = datetime.now(UTC)
+    assert await worker.run_once() is True
+    async with database.session() as session:
+        job = await session.get(PublishJob, job_id)
+        assert job.status == PublishJobStatus.QUEUED.value
+        run_at = job.run_at
+        if run_at.tzinfo is None:
+            run_at = run_at.replace(tzinfo=UTC)
+        assert (run_at - before).total_seconds() >= 1790
+    await database.close()
+
+
+@pytest.mark.asyncio
 async def test_worker_marks_ambiguous_send_uncertain_and_never_retries(tmp_path: Path):
     database = Database(make_settings(tmp_path / "worker-uncertain.db"))
     await database.initialize()
