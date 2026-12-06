@@ -114,6 +114,15 @@ class MessageListenerService:
         if self.intake_service is None or event.message is None or event.chat_id is None:
             return
         message = event.message
+        # Telegram protected content must never enter the intake/download pipeline.
+        # This guard preserves the source channel's protection state and avoids
+        # attempting an alternate copy/import path for protected messages.
+        if bool(getattr(message, "noforwards", False)):
+            logger.warning(
+                "Skipped protected source message %s in chat %s; source protection remains unchanged",
+                message.id, event.chat_id,
+            )
+            return
         descriptor = self._media_descriptor(message)
         media_items = [descriptor] if descriptor is not None else []
         result = await self.intake_service.ingest(
@@ -147,6 +156,12 @@ class MessageListenerService:
         if self.intake_service is None or event.message is None or event.chat_id is None:
             return
         message = event.message
+        if bool(getattr(message, "noforwards", False)):
+            logger.warning(
+                "Skipped protected edited message %s in chat %s; source protection remains unchanged",
+                message.id, event.chat_id,
+            )
+            return
         updated = await self.intake_service.update_source_message(
             source_chat_id=int(event.chat_id),
             message_id=int(message.id),
