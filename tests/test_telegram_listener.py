@@ -28,16 +28,23 @@ def settings_for(path: Path):
 
 
 class FakeTelegramClient:
+    def __init__(self):
+        self.download_calls = 0
+
     async def download_media(self, message, file):
+        self.download_calls += 1
         Path(file).write_bytes(f"media-{message.id}".encode())
         return file
 
 
-def media_message(message_id: int, text: str = "", grouped_id: int | None = None):
+def media_message(
+    message_id: int, text: str = "", grouped_id: int | None = None,
+    noforwards: bool = False,
+):
     photo = SimpleNamespace(id=message_id + 10000, size=128)
     return SimpleNamespace(
         id=message_id, message=text, photo=photo, document=None,
-        grouped_id=grouped_id, entities=[],
+        grouped_id=grouped_id, entities=[], noforwards=noforwards,
     )
 
 
@@ -143,5 +150,52 @@ async def test_listener_album_events_keep_content_until_last_item_deleted(
             job = await session.scalar(select(PublishJob))
             assert content.is_archived is True
             assert job.status == "cancelled"
+    finally:
+        await database.close()
+
+
+@pytest.mark.asyncio
+async def test_protected_new_message_is_not_imported_or_downloaded(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        listener_module.utils, "pack_bot_file_id",
+        lambda media: f"packed:{media.id}",
+    )
+    chat_id = -1001234500901
+    database, service = await setup_listener(tmp_path, "listener-protected.db", chat_id)
+    try:
+        protected = media_message(1301, "Protected caption", noforwards=True)
+        await service._on_new_message(SimpleNamespace(chat_id=chat_id, message=protected))
+
+        async with database.session() as session:
+            assert await session.scalar(select(Content)) is None
+            assert await session.scalar(select(Media)) is None
+            assert await session.scalar(select(PublishJob)) is None
+
+        assert service.client.download_calls == 0
+    finally:
+        await database.close()
+
+
+@pytest.mark.asyncio
+async def test_protected_edited_message_is_not_synchronized(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        listener_module.utils, "pack_bot_file_id",
+        lambda media: f"packed:{media.id}",
+    )
+    chat_id = -1001234500902
+    database, service = await setup_listener(tmp_path, "listener-protected-edit.db", chat_id)
+    try:
+        original = media_message(1302, "Original caption")
+        await service._on_new_message(SimpleNamespace(chat_id=chat_id, message=original))
+
+        protected_edit = media_message(1302, "Changed protected caption", noforwards=True)
+        await service._on_message_edited(
+            SimpleNamespace(chat_id=chat_id, message=protected_edit)
+        )
+
+        async with database.session() as session:
+            content = await session.scalar(select(Content))
+            assert content.caption == "Original caption"
+        assert service.client.download_calls == 1
     finally:
         await database.close()

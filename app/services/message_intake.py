@@ -303,7 +303,23 @@ class MessageIntakeService:
     async def store_telegram_media(
         self, *, client, message, descriptor: MediaDescriptor,
     ) -> bool:
-        """Download a source message and atomically persist its media bytes."""
+        """Persist media only when Telegram permits retrieval of the source message."""
+        if bool(getattr(message, "noforwards", False)):
+            async with self.session_factory() as session:
+                media_query = [Media.telegram_file_id == descriptor.telegram_file_id]
+                if descriptor.telegram_file_unique_id:
+                    media_query.append(
+                        Media.telegram_file_unique_id == descriptor.telegram_file_unique_id
+                    )
+                media = await session.scalar(select(Media).where(or_(*media_query)))
+                if media is not None:
+                    media.storage_status = "blocked"
+                    media.storage_error = (
+                        "Telegram marks this source message as protected; "
+                        "PostFlowBot did not attempt to download or copy it."
+                    )
+                    await session.commit()
+            return False
         if self.media_storage is None:
             return False
         async with self.session_factory() as session:
@@ -382,6 +398,7 @@ class MessageIntakeService:
                 "pending": counts.get("pending", 0),
                 "stored": counts.get("stored", 0),
                 "failed": counts.get("failed", 0),
+                "blocked": counts.get("blocked", 0),
                 "failed_items": [
                     {
                         "id": str(media_id),
